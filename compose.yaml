@@ -1,0 +1,40 @@
+services:
+  postgres-primary:
+    image: postgres:17
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "max_wal_senders=10"
+      - "-c"
+      - "max_replication_slots=10"
+    environment:
+      POSTGRES_PASSWORD: "local_dev_password"
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_primary_data:/var/lib/postgresql/data
+
+  postgres-replica:
+    image: postgres:17
+    environment:
+      PGPASSWORD: "replica_pass_2026"
+    volumes:
+      - postgres_replica_data:/var/lib/postgresql/data
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          chown -R postgres:postgres "$$PGDATA"
+          until gosu postgres pg_basebackup -h postgres-primary -p 5432 -U replicator -D "$$PGDATA" -Fp -Xs -P -R; do
+            echo "Waiting for primary..."
+            sleep 2
+          done
+        fi
+        chmod 700 "$$PGDATA"
+        exec gosu postgres postgres
+volumes:
+  postgres_primary_data:
+  postgres_replica_data:
